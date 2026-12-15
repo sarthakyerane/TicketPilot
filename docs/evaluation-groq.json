@@ -1,0 +1,63 @@
+{
+  "provider_requested": "groq",
+  "reference_time": "2024-03-30 18:06:00",
+  "passed": 5,
+  "total": 5,
+  "checks": [
+    {
+      "question": "How many tickets are currently open?",
+      "passed": true,
+      "correct_data": true,
+      "mode": "llm",
+      "provider": "groq",
+      "rows": 1,
+      "sql": "SELECT COUNT(*) AS total FROM tickets_tbl WHERE status='Open'",
+      "answer": "The computed total is 111.",
+      "elapsed_seconds": 1.34
+    },
+    {
+      "question": "Which agent resolved the most tickets this month?",
+      "passed": true,
+      "correct_data": true,
+      "mode": "llm",
+      "provider": "groq",
+      "rows": 1,
+      "sql": "SELECT agent_id, COUNT(*) AS resolved FROM tickets_tbl WHERE status='Resolved' AND created_at BETWEEN '2024-03-01 00:00:00' AND '2024-03-30 18:06:00' GROUP BY agent_id ORDER BY resolved DESC, agent_id LIMIT 1",
+      "answer": "agent id: AGT-01; resolved: 16.",
+      "elapsed_seconds": 0.58
+    },
+    {
+      "question": "Show me all Critical tickets not resolved within 12 hours.",
+      "passed": true,
+      "correct_data": true,
+      "mode": "llm",
+      "provider": "groq",
+      "rows": 34,
+      "sql": "SELECT ticket_id, status, resolution_time_hrs FROM tickets_tbl WHERE priority='Critical' AND ((status='Resolved' AND resolution_time_hrs>12) OR (is_unresolved=1 AND (julianday('2024-03-30 18:06:00')-julianday(created_at))*24>12)) ORDER BY ticket_id LIMIT 50",
+      "answer": "Found 34 matching records; showing 34.",
+      "elapsed_seconds": 0.56
+    },
+    {
+      "question": "What is the average customer rating for Technical category tickets?",
+      "passed": true,
+      "correct_data": true,
+      "mode": "llm",
+      "provider": "groq",
+      "rows": 1,
+      "sql": "SELECT AVG(customer_rating) AS avg_rating FROM tickets_tbl WHERE category='Technical' AND customer_rating IS NOT NULL",
+      "answer": "The computed avg rating is 3.74.",
+      "elapsed_seconds": 0.72
+    },
+    {
+      "question": "Are there any anomalies in resolution times this week?",
+      "passed": true,
+      "correct_data": true,
+      "mode": "llm",
+      "provider": "groq",
+      "rows": 5,
+      "sql": null,
+      "answer": "Found 5 matching records; showing 5.",
+      "elapsed_seconds": 0.67
+    }
+  ]
+}

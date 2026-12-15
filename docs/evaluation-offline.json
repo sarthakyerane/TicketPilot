@@ -1,0 +1,63 @@
+{
+  "provider_requested": "offline",
+  "reference_time": "2024-03-30 18:06:00",
+  "passed": 5,
+  "total": 5,
+  "checks": [
+    {
+      "question": "How many tickets are currently open?",
+      "passed": true,
+      "correct_data": true,
+      "mode": "offline",
+      "provider": "offline",
+      "rows": 1,
+      "sql": "SELECT COUNT(*) AS open_tickets FROM tickets_tbl WHERE status='Open'",
+      "answer": "The computed open tickets is 111.",
+      "elapsed_seconds": 0.02
+    },
+    {
+      "question": "Which agent resolved the most tickets this month?",
+      "passed": true,
+      "correct_data": true,
+      "mode": "offline",
+      "provider": "offline",
+      "rows": 1,
+      "sql": "SELECT agent_id, COUNT(*) AS resolved FROM tickets_tbl WHERE status='Resolved' AND created_at >= '2024-03-01 00:00:00' AND created_at <= '2024-03-30 18:06:00' GROUP BY agent_id ORDER BY resolved DESC, agent_id LIMIT 1",
+      "answer": "agent id: AGT-01; resolved: 16.",
+      "elapsed_seconds": 0.01
+    },
+    {
+      "question": "Show me all Critical tickets not resolved within 12 hours.",
+      "passed": true,
+      "correct_data": true,
+      "mode": "offline",
+      "provider": "offline",
+      "rows": 34,
+      "sql": "SELECT ticket_id, created_at, status, agent_id, resolution_time_hrs FROM tickets_tbl WHERE priority='Critical' AND ((status='Resolved' AND resolution_time_hrs > 12.0) OR (is_unresolved=1 AND (julianday('2024-03-30 18:06:00')-julianday(created_at))*24 > 12.0)) ORDER BY created_at, ticket_id",
+      "answer": "Found 34 matching records; showing 34.",
+      "elapsed_seconds": 0.01
+    },
+    {
+      "question": "What is the average customer rating for Technical category tickets?",
+      "passed": true,
+      "correct_data": true,
+      "mode": "offline",
+      "provider": "offline",
+      "rows": 1,
+      "sql": "SELECT ROUND(AVG(customer_rating),2) AS avg_customer_rating FROM tickets_tbl WHERE category='Technical'",
+      "answer": "The computed avg customer rating is 3.74.",
+      "elapsed_seconds": 0.0
+    },
+    {
+      "question": "Are there any anomalies in resolution times this week?",
+      "passed": true,
+      "correct_data": true,
+      "mode": "offline",
+      "provider": "offline",
+      "rows": 5,
+      "sql": null,
+      "answer": "Found 5 matching records; showing 5.",
+      "elapsed_seconds": 0.01
+    }
+  ]
+}

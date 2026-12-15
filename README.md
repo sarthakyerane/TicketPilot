@@ -1,506 +1,242 @@
-<div align="center">
+# TicketPilot
 
-# 🧠 TicketPilot
+AI-powered support ticket analysis with a REST API and Streamlit dashboard. Ask questions, inspect exact query results, and flag statistical anomalies.
 
-### AI-Powered Customer Support Intelligence Platform
+Published: December 15, 2026.
 
-**Published: December 15, 2026**
+## Run locally
 
-[![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
-[![Streamlit](https://img.shields.io/badge/Streamlit-1.35-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white)](https://streamlit.io)
-[![Groq](https://img.shields.io/badge/LLM-Groq%20%7C%20Llama%203.3-F54E42?style=for-the-badge)](https://groq.com)
-[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://docker.com)
-
-*Ask questions about your support tickets in plain English. Detect anomalies automatically. Explore data visually — all from a single command.*
-
-[🚀 Quick Start](#-quick-start) · [📡 API Docs](#-rest-api-reference) · [💬 Example Queries](#-example-queries) · [🏗 Architecture](#-architecture) · [⚠️ Known Limitations](#️-known-limitations)
-
----
-
-</div>
-
-## 📌 What does TicketPilot do?
-
-TicketPilot is an assistant for a customer support team. It reads a file of support tickets and helps people answer questions such as:
-
-- "How many tickets are still open?"
-- "Which agent resolves tickets the fastest?"
-- "Are any high-priority tickets overdue?"
-- "What is the average customer rating?"
-
-You can use it in a browser without writing SQL or preparing reports manually. Ask a question in normal English, and the app finds the answer in the ticket data. It can also show charts, rank support agents, and flag unusual or risky tickets.
-
-### How a question is answered
-
-1. You enter a question in the web app.
-2. The AI rewrites the question as a database search.
-3. The app searches the ticket data and checks the result.
-4. The AI turns that result into a short answer you can read.
-
-The app has two ways to use it:
-
-- **Web dashboard** at `http://localhost:8501` for viewing charts and asking questions.
-- **Developer/API interface** at `http://localhost:8000/docs` for connecting other software.
-
-The included dataset is a sample with 500 support tickets. TicketPilot is not connected to a live helpdesk in this version; it analyzes the sample file until the app is restarted.
-
----
-
-## ✨ Features
-
-| Feature | Details |
-|---|---|
-| 🗣️ **Natural Language Queries** | Ask anything in plain English — AI translates it to SQL and explains the result |
-| 🚨 **Anomaly Detection** | 5 statistical detectors (IQR + Z-score) with AI-generated executive summaries |
-| 📊 **Rich Dashboard** | KPIs, priority charts, monthly trends, SLA breach analysis |
-| 👤 **Agent Analytics** | Per-agent performance leaderboard, ratings, resolution rates |
-| 🔍 **SQL Explorer** | Run raw SQLite queries with preset templates and CSV export |
-| 📁 **Multi-format Ingestion** | Supports both `.csv` and `.xlsx` — auto-detected at startup |
-| 🔁 **Retry + Rate Limiting** | Exponential backoff on Groq API calls; graceful 429 handling |
-| 🛡️ **SQL Safety Guard** | Only `SELECT` queries allowed — prevents any data mutation |
-| 🐳 **One-command Launch** | `docker-compose up --build` starts everything |
-| 💰 **Zero Cost** | Groq free tier + Python built-in SQLite — no paid services |
-
----
-
-## 🏗 Architecture
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                        INPUT LAYER                              │
-│              data/support_tickets.csv  /  .xlsx                 │
-└──────────────────────────┬──────────────────────────────────────┘
-                           │
-                           ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                    DataIngestion                                 │
-│  • Loads CSV or Excel (auto-detected)                           │
-│  • Cleans & normalises columns                                  │
-│  • Pushes DataFrame into in-memory SQLite (tickets_tbl)         │
-│  • Adds derived columns: is_unresolved, created_month, etc.     │
-└──────┬─────────────────────┬──────────────────────┬────────────┘
-       │                     │                      │
-       ▼                     ▼                      ▼
-┌─────────────┐   ┌──────────────────┐   ┌──────────────────────┐
-│ NLQuery     │   │ AnomalyDetector  │   │ Analytics            │
-│ Engine      │   │                  │   │                      │
-│             │   │ • slow_resolution│   │ • Agent leaderboard  │
-│ Question    │   │   (IQR ×2.0)     │   │ • Tickets by category│
-│   ↓         │   │ • overdue_high   │   │ • Priority breakdown │
-│ Groq LLM   │   │   _priority       │   │ • Monthly trends     │
-│ (temp=0.1) │   │   (>24 hrs)       │   │ • SLA breach rates   │
-│   ↓         │   │ • critical       │   │ • Resolution stats   │
-│ SQLite SQL  │   │   _unresolved     │   │ • Top/worst agents   │
-│   ↓         │   │ • slow_response  │   └──────────────────────┘
-│ Execute     │   │   (IQR ×2.5)     │
-│   ↓         │   │ • low_rated      │
-│ Groq LLM   │   │   _agents (Z ×1.5│
-│ (temp=0.3) │   │                  │
-│   ↓         │   │ + Groq LLM       │
-│ NL Answer   │   │   Executive      │
-└─────────────┘   │   Summary        │
-                  └──────────────────┘
-                           │
-          ┌────────────────┴──────────────────┐
-          │                                   │
-          ▼                                   ▼
-┌──────────────────────┐           ┌─────────────────────────┐
-│  FastAPI REST API    │           │  Streamlit UI            │
-│  :8000               │           │  :8501                   │
-│                      │           │                          │
-│  GET  /health        │           │  🏠 Dashboard            │
-│  POST /query         │           │     KPIs, charts, trends │
-│  GET  /anomalies     │           │  💬 NL Query             │
-│  GET  /anomalies/:t  │           │     Chat + history       │
-│  GET  /analytics     │           │  🚨 Anomalies            │
-│  GET  /analytics/    │           │     Detection + summary  │
-│        agents        │           │  📊 Agent Analytics      │
-│  GET  /analytics/sla │           │     Leaderboard + detail │
-│  POST /sql           │           │  🔍 SQL Explorer         │
-└──────────────────────┘           │     Presets + export     │
-                                   └─────────────────────────┘
-```
-
-### Technology Decisions
-
-| Component | Choice | Reason |
-|---|---|---|
-| **LLM** | Groq · Llama 3.3 70B | Free tier, ~200 tok/s — fastest available. Excellent SQL generation. |
-| **Database** | SQLite (Python built-in) | Zero installation, zero config. Perfect for 500-row analytical workloads. |
-| **API** | FastAPI | Async, auto Swagger docs at `/docs`, Pydantic validation, industry standard. |
-| **UI** | Streamlit | Fastest Python data-app framework. Rich widgets, zero frontend code. |
-| **Data layer** | Pandas | Industry-standard DataFrame operations. Handles CSV + XLSX natively. |
-| **Containerisation** | Docker + Compose | Single command to run everything. Zero environment issues for evaluator. |
-
----
-
-## 🚀 Quick Start
-
-### Prerequisites
-
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/) installed and running
-- A free [Groq API key](https://console.groq.com) (takes 60 seconds to get)
-
-### Step 1 — Clone the repository
+Python 3.11+ is required. From the repository folder:
 
 ```bash
-git clone https://github.com/sarthakyerane/TicketPilot.git
-cd TicketPilot
+python -m pip install -r requirements.txt
 ```
 
-### Step 2 — Add your Groq API key
-
-**Windows PowerShell:**
-
-```powershell
-Copy-Item .env.example .env
-```
-
-**macOS/Linux:**
-
-```bash
-cp .env.example .env
-```
-
-Open `.env` and replace the placeholder:
+Optionally copy `.env.example` to `.env` (`Copy-Item .env.example .env` in PowerShell, or `cp .env.example .env` in a POSIX shell). Set a Groq key, prepare Ollama, or configure both:
 
 ```env
-GROQ_API_KEY=gsk_your_actual_key_here
-GROQ_MODEL=llama-3.3-70b-versatile
+GROQ_API_KEY=your_key
+GROQ_MODEL=openai/gpt-oss-20b
+OLLAMA_BASE_URL=http://127.0.0.1:11434
+OLLAMA_MODEL=llama3.2:latest
 ```
 
-
-### Step 3 — Launch with Docker
+For local inference, [install Ollama](https://ollama.com/download), then download the model once:
 
 ```bash
-docker-compose up --build
+ollama pull llama3.2:latest
 ```
 
-That's it. Both services start automatically:
-
-| Service | URL | Description |
-|---|---|---|
-| 🖥️ **Streamlit UI** | http://localhost:8501 | Interactive dashboard |
-| ⚡ **FastAPI API** | http://localhost:8000 | REST API |
-| 📖 **Swagger Docs** | http://localhost:8000/docs | Auto-generated API docs |
-
----
-
-### Alternative — Local Python (no Docker)
+Ollama must be running; use `ollama serve` if its desktop service is not already running. Then start both TicketPilot interfaces with one command:
 
 ```bash
-# Python 3.11+ required
-pip install -r requirements.txt
-
-# Terminal 1 — API
-uvicorn main:app --host 0.0.0.0 --port 8000 --reload
-
-# Terminal 2 — UI
-streamlit run streamlit_app.py
+python run.py
 ```
 
----
+- Dashboard: http://localhost:8501
+- API documentation: http://localhost:8000/docs
+- Health: http://localhost:8000/health
 
-## 📁 Project Structure
+The supervisor stops both child processes when interrupted or when either exits. API-only startup is `python -m uvicorn main:app`; UI-only startup is `python -m streamlit run streamlit_app.py`.
 
-```
-TicketPilot/
-│
-├── 🐳 Docker
-│   ├── Dockerfile               # Python 3.11-slim, no unnecessary system deps
-│   ├── docker-compose.yml       # Spins up api + ui services
-│   └── start.sh                 # Boots both services in one container (fallback)
-│
-├── ⚡ API
-│   └── main.py                  # FastAPI app — 8 endpoints, lifespan state
-│
-├── 🖥️ UI
-│   └── streamlit_app.py         # 5-page Streamlit dashboard, dark glassmorphism theme
-│
-├── 🧩 Core Modules (app/)
-│   ├── __init__.py
-│   ├── data_ingestion.py        # CSV/XLSX → pandas → SQLite
-│   ├── nl_query.py              # Groq LLM → SQL → execute → NL answer + retry
-│   ├── anomaly_detector.py      # IQR/Z-score detectors + LLM executive summary
-│   └── analytics.py            # Agent perf, SLA breach, trends, category stats
-│
-├── 📊 Data (data/)
-│   └── support_tickets.csv      # Sample dataset (500 tickets, Jan–Mar 2024)
-│
-├── 🧪 Tests (tests/)
-│   └── test_core.py             # 31 unit tests across all core modules
-│
-└── 📋 Config
-    ├── requirements.txt         # 8 Python packages (sqlite3 is built-in)
-    ├── .env.example             # Environment variable template
-    ├── .gitignore               # Excludes .env, __pycache__, etc.
-    └── README.md                # This file
-```
+Missing LLM credentials never block startup. With no working provider, exact answers remain available for the limited offline catalog below; unrestricted natural-language queries require Groq or Ollama.
 
----
+## Run with Docker
 
-## 📡 REST API Reference
-
-### `GET /health`
-Health check — confirms the API is live and returns dataset statistics.
+With Docker Desktop running, start the API and UI:
 
 ```bash
-curl http://localhost:8000/health
+docker compose up --build
 ```
 
-```json
-{
-  "status": "ok",
-  "uptime_s": 42.3,
-  "llm_model": "llama-3.3-70b-versatile",
-  "dataset": {
-    "total_tickets": 500,
-    "source_file": "support_tickets.csv",
-    "open_tickets": 127,
-    "resolved_tickets": 285,
-    "escalated_tickets": 88,
-    "critical_tickets": 47,
-    "avg_resolution_time_hrs": 11.43,
-    "avg_customer_rating": 3.74
-  }
-}
-```
+Compose reads optional variables from `.env`; a missing `.env` is allowed. Both services bind to localhost, run as a non-root user, and use Python-based health checks. The data mount is read-only. Docker uses `DOCKER_OLLAMA_BASE_URL` (default `http://host.docker.internal:11434`) to reach an Ollama server on the host. This is separate from the local Python setting `OLLAMA_BASE_URL`.
 
----
-
-### `POST /query`
-Answer any natural language question about the ticket data.
+To also run Ollama inside Docker and download its model automatically:
 
 ```bash
-curl -X POST http://localhost:8000/query \
-  -H "Content-Type: application/json" \
-  -d '{"question": "Which agent resolved the most tickets?"}'
+docker compose -f docker-compose.yml -f docker-compose.ollama.yml up --build
 ```
+
+The first run needs internet access and sufficient disk/RAM for the model. While it downloads, the app can use Groq or the offline catalog. Later runs reuse the `ollama_models` volume. Stop using the matching `docker compose ... down` command; model files are retained unless the volume is explicitly removed.
+
+## Architecture and design
+
+```mermaid
+flowchart TD
+    CSV[CSV / XLSX] --> Ingest[Normalize and validate schema]
+    Ingest --> DB[In-memory SQLite / pandas]
+    API[FastAPI] --> Query[Query planner]
+    UI[Streamlit] --> Query
+    Query --> Chain[Shared LLM service]
+    Chain --> Groq[Groq primary]
+    Groq -->|failure / invalid output| Ollama[Local Ollama]
+    Ollama -->|both unavailable| Offline[Limited offline catalog]
+    Query --> Plan[Pydantic plan validation]
+    Plan --> SQL[Read-only SQLite boundary]
+    SQL --> DB
+    Plan --> Stats[Statistical anomaly tools]
+    Stats --> DB
+    SQL --> Results[Exact rows and grounded answer]
+    Stats --> Results
+```
+
+- **Python, pandas and SQLite:** no database server or migration setup; appropriate for a 500-row analytical prototype.
+- **Groq:** hosted primary provider, configurable model. A supported model is selected rather than relying on a retired identifier.
+- **Ollama:** local fallback without a cloud API key. It must be running with the configured model installed.
+- **FastAPI and Streamlit:** share the same business modules. The UI calls these modules directly; the two processes each have an immutable dataset snapshot.
+- **Pydantic:** validates model output before execution. SQL and anomaly detection are distinct plan types.
+- **Statistical tools:** anomaly questions invoke actual IQR/Z-score detectors instead of asking the LLM to invent thresholds.
+
+See [architecture and walkthrough notes](docs/ARCHITECTURE.md) for decisions, recovery behavior and scaling trade-offs.
+
+## Availability and SQL safety
+
+Requests try **Groq → Ollama**. Each provider has explicit timeouts, at most one retry by default, and a 30-second cooldown after failures. Invalid JSON, invalid plan fields and invalid SQL get a repair attempt before fallback. Authentication and missing-model errors immediately advance to the next provider. SDK retries are disabled to avoid multiplying the retry budget.
+
+If both providers fail:
+
+- Documented offline questions return computed answers with `mode: "offline"` and a visible warning.
+- Other natural-language questions return HTTP 503 with retry guidance; the API process remains available.
+- Health, dashboard, SQL Explorer and statistical anomalies continue working.
+- Anomaly summaries use labelled statistical text.
+- If only prose generation fails, the already-computed query result is retained and rendered deterministically.
+
+No software can guarantee zero downtime. Invalid datasets, unavailable hardware and application defects can still prevent service. Local inference availability and answer accuracy depend on the installed model.
+
+Every SQL entry point uses the same SQLite boundary: `query_only`, an operation authorizer, a table/function allowlist, one statement per request, a two-second execution budget and a result cap. Read-only CTEs are supported. Writes, attachment of files/databases, schema access, extension loading and unsafe functions are denied. Natural-language results are capped at 50 rows; raw SQL results at 1,000. Responses explicitly report truncation. Answers use deterministic formatting by default, avoiding an extra inference call and keeping all numbers grounded. Set `LLM_EXPLANATIONS=true` for optional LLM prose; exact computed results are always retained.
+
+## Dataset and time policy
+
+The bundled CSV/XLSX are matching **sample data**, containing 500 tickets from January 1 through March 30, 2024. They are not asserted to be the original assessment CSV. Replace the sample with the evaluator's supplied file or set `DATA_FILE` to its path. Do not run the sample generator over the evaluator's file.
+
+Both full column names and the assessment preview aliases are accepted:
+
+| Alias | Canonical column |
+|---|---|
+| `resp_time_hrs` | `response_time_hrs` |
+| `resol_time_hrs` | `resolution_time_hrs` |
+| `cust_rating` | `customer_rating` |
+
+Headers are normalized before parsing. Missing fields, duplicate ticket IDs, invalid timestamps, invalid categories/statuses/priorities, negative durations and ratings outside integer 1–5 produce clear errors. Blank duration/rating values are preserved as null. Extra columns are excluded from the query schema. Timestamps with offsets are normalized to UTC; naive timestamps are interpreted as UTC.
+
+`REFERENCE_TIME=dataset` uses the latest ticket timestamp, **2024-03-30 18:06:00 UTC** for the sample. Query prompts, offline queries and overdue detection share this reference. Set `REFERENCE_TIME=now` for current UTC time, or use an explicit ISO timestamp.
+
+- “This month” means ticket creation from the first day of the reference month through the reference timestamp.
+- “This week” means ticket creation from Monday 00:00 UTC through the reference timestamp.
+- There is no `resolved_at` column. Monthly resolved counts therefore mean currently resolved tickets *created* in that month.
+- Unresolved age comes from `created_at`; a null resolution duration is never treated as zero.
+
+## Example questions and verified computed outputs
+
+These are the supported offline question forms, also accepted by the LLM path. Values below are reproducible with the bundled sample and the default time policy:
+
+| Question | Computed result |
+|---|---|
+| How many tickets are currently open? | 111 |
+| Which agent resolved the most tickets this month? | AGT-01, 16 |
+| Show me all Critical tickets not resolved within 12 hours. | 34 matching tickets |
+| What is the average customer rating for Technical category tickets? | 3.74 / 5 |
+| Are there any anomalies in resolution times this week? | 5 resolution outliers |
+| How many critical tickets are unresolved? | 31 |
+| Which agent has the lowest average customer rating? | AGT-08, 3.48 / 5 |
+
+The offline catalog also accepts the top resolver without a month restriction, high-priority unresolved counts, average ratings for Billing/General, positive hour thresholds in the Critical-ticket query, and resolution anomalies without a time filter or with “this month.” Other phrasings require an LLM; the catalog does not pretend to understand arbitrary questions.
+
+For a complete reproducible check:
+
+```bash
+python scripts/evaluate.py --provider offline
+python scripts/evaluate.py --provider groq
+python scripts/evaluate.py --provider ollama
+python scripts/evaluate.py --provider chain
+```
+
+For recognized catalog question forms, the LLM-generated result is also checked against a deterministic semantic contract; mismatches trigger repair or fallback. Other phrasings rely on the model. Live modes fail their check if they silently use offline recovery. They compare results against independent pandas calculations. Reports can be saved with `--output report.json`.
+
+An abridged offline API response:
 
 ```json
 {
   "success": true,
-  "question": "Which agent resolved the most tickets?",
-  "sql": "SELECT agent_id, COUNT(*) AS resolved FROM tickets_tbl WHERE status = 'Resolved' GROUP BY agent_id ORDER BY resolved DESC LIMIT 1",
-  "explanation": "Groups resolved tickets by agent and picks the one with the highest count.",
-  "answer": "AGT-07 resolved the most tickets with 52 total resolved tickets, making them the top performer in the dataset.",
-  "data": [{"agent_id": "AGT-07", "resolved": 52}],
-  "row_count": 1
+  "question": "How many tickets are currently open?",
+  "data": [{"open_tickets": 111}],
+  "answer": "The computed open tickets is 111.",
+  "provider": "offline",
+  "mode": "offline",
+  "degraded": true,
+  "reference_time": "2024-03-30 18:06:00"
 }
 ```
 
----
+## REST API
 
-### `GET /anomalies`
-Detect all anomalies with an optional AI executive summary.
-
-```bash
-curl "http://localhost:8000/anomalies?llm_summary=true"
-```
-
-```json
-{
-  "total_anomalies": 34,
-  "counts_by_type": {
-    "slow_resolution": 12,
-    "overdue_high_priority": 8,
-    "critical_unresolved": 7,
-    "slow_response": 4,
-    "low_rated_agents": 3
-  },
-  "severity_distribution": {
-    "Critical": 15,
-    "High": 12,
-    "Medium": 7
-  },
-  "llm_summary": "The support system shows 34 anomalies requiring immediate attention...",
-  "anomalies": { "...": "..." }
-}
-```
-
----
-
-### `GET /anomalies/{type}`
-Detect a specific anomaly type.
-
-Valid types: `slow_resolution` · `overdue_high_priority` · `critical_unresolved` · `slow_response` · `low_rated_agents`
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/health` | Application liveness, dataset, time policy and observed provider status |
+| POST | `/query` | JSON `{"question":"..."}`; SQL or statistical tool plan |
+| GET | `/anomalies?llm_summary=false` | All statistical flags without provider requests |
+| GET | `/anomalies` | Flags plus Groq/Ollama or deterministic summary |
+| GET | `/anomalies/{type}` | One supported detector |
+| GET | `/analytics` | Full dashboard data |
+| GET | `/analytics/agents` | Agent performance and rankings |
+| GET | `/analytics/sla` | Resolved-ticket SLA breaches by priority |
+| POST | `/sql` | JSON `{"sql":"SELECT ..."}`; read-only exploration |
 
 ```bash
-curl http://localhost:8000/anomalies/critical_unresolved
+curl -X POST http://localhost:8000/query -H "Content-Type: application/json" -d '{"question":"How many tickets are currently open?"}'
 ```
 
----
+`/health` status `ok` means the application and dataset are available. Provider status is `unverified` until an inference request is observed; it is not a synthetic readiness probe. HTTP 400 identifies invalid queries, 422 invalid request shapes/lengths, and 503 an unavailable LLM for a question outside offline coverage. Provider exceptions and credentials are not exposed in responses.
 
-### `GET /analytics`
-Full dashboard data — summary stats, agent performance, SLA analysis, trends.
+## Anomaly methods
 
-```bash
-curl http://localhost:8000/analytics
-```
-
----
-
-### `GET /analytics/agents`
-Per-agent performance with top resolver, best rated, and worst rated.
-
-```bash
-curl http://localhost:8000/analytics/agents
-```
-
----
-
-### `GET /analytics/sla`
-SLA breach rates by priority tier.
-
-```bash
-curl http://localhost:8000/analytics/sla
-```
-
-```json
-{
-  "Critical": { "sla_hrs": 4,  "total_resolved": 21, "breached": 14, "breach_rate_pct": 66.7 },
-  "High":     { "sla_hrs": 12, "total_resolved": 89, "breached": 31, "breach_rate_pct": 34.8 },
-  "Medium":   { "sla_hrs": 24, "total_resolved": 112,"breached": 18, "breach_rate_pct": 16.1 },
-  "Low":      { "sla_hrs": 72, "total_resolved": 63, "breached":  4, "breach_rate_pct":  6.3 }
-}
-```
-
----
-
-### `POST /sql` *(dev helper)*
-Execute raw SQLite queries directly against `tickets_tbl`.
-
-```bash
-curl -X POST http://localhost:8000/sql \
-  -H "Content-Type: application/json" \
-  -d '{"sql": "SELECT category, COUNT(*) as total FROM tickets_tbl GROUP BY category"}'
-```
-
----
-
-## 💬 Example Queries
-
-These are the assessment's sample queries and how TicketPilot handles them:
-
-| Question | What the system does |
+| Detector | Rule |
 |---|---|
-| *"How many tickets are currently open?"* | Counts `status = 'Open'` rows |
-| *"Which agent resolved the most tickets this month?"* | Groups by `agent_id` on resolved tickets, orders DESC |
-| *"Show me all Critical tickets not resolved within 12 hours"* | Filters `priority = 'Critical' AND resolution_time_hrs > 12` |
-| *"What is the average customer rating for Technical tickets?"* | `AVG(customer_rating)` where `category = 'Technical'` |
-| *"Are there any anomalies in resolution times?"* | Runs IQR detector on `resolution_time_hrs`, returns outliers |
-| *"Which agent has the lowest average customer rating?"* | Groups by agent, sorts ASC on avg rating |
-| *"How many high priority tickets are unresolved?"* | Filters `priority = 'High' AND is_unresolved = 1` |
+| `slow_resolution` | Duration > Q3 + 2 × IQR; minimum 10 non-null observations |
+| `overdue_high_priority` | Open/Escalated High or Critical ticket age > 24 hours |
+| `critical_unresolved` | Any unresolved Critical ticket |
+| `slow_response` | First-response time > Q3 + 2.5 × IQR; minimum 10 observations |
+| `low_rated_agents` | Agent mean rating below the agent-mean population average with absolute sample Z-score > 1.5; at least 5 rated tickets and 3 eligible agents |
 
----
+For the sample: **18, 80, 31, 0 and 2 flags**, respectively. Total **131 flags** cover **98 unique ticket IDs** plus agent-level findings; categories can overlap. Time-filtered resolution anomalies use the full dataset's IQR baseline, then filter flagged tickets by creation date. This is a transparent statistical heuristic, not a trained fraud detector.
 
-## 🚨 Anomaly Detection Logic
-
-TicketPilot runs 5 independent anomaly detectors on every request:
-
-### 1. Slow Resolution (`slow_resolution`)
-- **Method:** IQR with 2.0× multiplier on `resolution_time_hrs`
-- **Flags:** Tickets whose resolution time exceeds the upper IQR fence
-- **Severity:** `High` if priority is Critical/High, else `Medium`
-
-### 2. Overdue High Priority (`overdue_high_priority`)
-- **Method:** Time threshold (default: 24 hours)
-- **Flags:** High or Critical tickets still Open/Escalated past the threshold
-- **Severity:** `Critical` for Critical priority, `High` for High priority
-
-### 3. Critical Unresolved (`critical_unresolved`)
-- **Method:** Direct status filter
-- **Flags:** Any ticket where `priority = 'Critical'` and `status != 'Resolved'`
-- **Severity:** Always `Critical`
-
-### 4. Slow Response (`slow_response`)
-- **Method:** IQR with 2.5× multiplier on `response_time_hrs`
-- **Flags:** Tickets with abnormally long first-response times
-- **Severity:** `High` for Critical/High priority tickets, else `Low`
-
-### 5. Low Rated Agents (`low_rated_agents`)
-- **Method:** Z-score with 1.5σ threshold on per-agent average ratings
-- **Flags:** Agents statistically below the mean (minimum 5 rated tickets)
-- **Severity:** `Medium`
-
-All anomalies are followed by a **Groq LLM executive summary** with actionable recommendations.
-
----
-
-## 📊 Dataset
-
-| Property | Value |
-|---|---|
-| File | `data/support_tickets.csv` |
-| Rows | 500 tickets |
-| Date range | January 2024 – March 2024 |
-| Agents | AGT-01 through AGT-12 |
-| Categories | Billing, Technical, General |
-| Priorities | Low, Medium, High, Critical |
-| Statuses | Open, Resolved, Escalated |
-| Null columns | `resolution_time_hrs`, `customer_rating` (null for unresolved tickets) |
-
----
-
-## 🧪 Running Tests
+## Tests
 
 ```bash
-pip install pytest
-pytest tests/ -v
+python -m pip install -r requirements-dev.txt
+python -m pytest tests/ -q
 ```
 
-**31 tests** covering:
-- `DataIngestion` — CSV loading, SQLite registration, schema validation, derived columns (11 tests)
-- `Analytics` — Agent performance, SLA breach, category breakdowns, trend data (11 tests)
-- `AnomalyDetector` — All 5 detectors, severity values, edge cases, type validation (9 tests)
+**107 automated tests passed** in the final local run. Live Groq and Ollama each passed all five assignment checks; both Docker services were verified healthy. The suite covers data validation, SQL mutation attempts and time budgets, provider order/retries/cooldown/recovery, malformed output and SQL repair, all five assessment queries during total outage, API validation and errors, and Streamlit navigation/query behavior. Automated tests use mocks or intentionally offline mode and never require live credentials. Live checks are separate. See [validation evidence](docs/VALIDATION.md).
 
----
+## Configuration
 
-## ⚠️ Known Limitations
+| Variable | Default | Purpose |
+|---|---|---|
+| `GROQ_API_KEY` | empty | Optional hosted-provider credential |
+| `GROQ_MODEL` | `openai/gpt-oss-20b` | Hosted model; must be available to your account |
+| `OLLAMA_ENABLED` | `true` | Enable local fallback |
+| `OLLAMA_MODEL` | `llama3.2:latest` | Installed local model |
+| `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Local Python connection |
+| `DOCKER_OLLAMA_BASE_URL` | `http://host.docker.internal:11434` | Compose connection to host Ollama |
+| `LLM_TIMEOUT_SECONDS` | `20` | Groq request timeout |
+| `OLLAMA_TIMEOUT_SECONDS` | `60` | Local request timeout, including model loading |
+| `LLM_MAX_RETRIES` | `1` | Additional attempts per provider, permitted 0–2 |
+| `LLM_EXPLANATIONS` | `false` | Optional model prose in addition to computed evidence |
+| `LLM_COOLDOWN_SECONDS` | `30` | Delay before retrying a failed provider |
+| `LLM_OFFLINE` | `false` | Intentionally skip both providers |
+| `REFERENCE_TIME` | `dataset` | `dataset`, `now`, or an ISO timestamp |
+| `DATA_FILE` | bundled sample | Replacement CSV/XLSX path; container paths apply in Docker |
+| `API_PORT`, `UI_PORT` | `8000`, `8501` | Compose host ports |
 
-1. **Static dataset** — Data is loaded once at startup into memory. There is no live ticket ingestion endpoint in v1.
+## Limitations and walkthrough trade-offs
 
-2. **"Now" approximation** — Anomaly detectors that check ticket age use the dataset's latest `created_at` date as the current time reference (since the dataset ends in March 2024). In production this would use `datetime.now()`.
+- The original assessment dataset is not included here; verify the system against that file before submission. Sample data must not be presented as the original.
+- Data is an immutable startup snapshot; replacing a file requires restart. The API/UI use separate in-memory copies. This keeps the prototype simple but is not live helpdesk ingestion.
+- LLM SQL can be semantically wrong even when it executes. Schema validation, independent evaluation, exact result tables and date rules reduce risk; they do not prove arbitrary question accuracy. Generated prose may also be wrong; use the computed evidence.
+- No fallback guarantees zero downtime. Unrestricted queries need an available, sufficiently capable model. Cold local loading, hardware limits and sequential retries can add latency; failed providers enter cooldown.
+- SQL access is bounded, but this is a local prototype without user authentication or tenant isolation. Add authentication, access controls, request limits and deployment monitoring before exposing it publicly.
+- IQR and Z-score thresholds are explainable heuristics. The small sample and missing resolution timestamps limit operational conclusions.
+- Dependencies have compatible version bounds rather than a platform-specific full lockfile. GPU acceleration for Docker Ollama is optional and must be configured for the host.
 
-3. **LLM hallucination** — The LLM may occasionally generate syntactically incorrect SQLite SQL (e.g., using `date_trunc()` which is DuckDB-only). The API returns a clear error with the generated SQL for debugging. This is mitigated by a strongly constrained system prompt and a SELECT-only safety guard.
-
-4. **Groq rate limits** — The free tier allows 6,000 tokens/minute. Rapid-fire queries may trigger a 429 error. TicketPilot handles this automatically with exponential backoff (up to 3 retries).
-
-5. **Single file input** — Merging multiple CSVs or Excel files requires manual pre-processing before startup.
-
-6. **No authentication** — The API has no auth layer. The `/sql` dev endpoint is open. Not intended for public deployment without adding an API key or OAuth layer.
-
----
-
-## 🛠 Environment Variables
-
-| Variable | Required | Default | Description |
-|---|---|---|---|
-| `GROQ_API_KEY` | ✅ Yes | — | Your Groq API key from [console.groq.com](https://console.groq.com) |
-| `GROQ_MODEL` | ❌ No | `llama-3.3-70b-versatile` | Groq model to use. `llama-3.1-8b-instant` is faster but less accurate. |
-
----
-
-## 📦 Dependencies
-
-```
-fastapi          — REST API framework
-uvicorn          — ASGI server for FastAPI
-streamlit        — Interactive web UI
-groq             — Groq LLM client (Llama 3.3 70B)
-pandas           — Data manipulation and CSV/Excel loading
-numpy            — Statistical computations (IQR, Z-score)
-openpyxl         — Excel (.xlsx) file reading
-python-dotenv    — .env file loading
-pydantic         — Request/response data validation
-sqlite3          — In-memory SQL database (Python built-in, no install needed)
-```
-
----
-
-<div align="center">
-
-**TicketPilot** · Built with ❤️ using FastAPI, Streamlit, Groq & SQLite
-
-</div>
+Provider references: [Groq JSON outputs](https://console.groq.com/docs/structured-outputs), [Groq model](https://console.groq.com/docs/model/openai/gpt-oss-20b), [Ollama chat API](https://docs.ollama.com/api/chat), [Ollama Docker setup](https://docs.ollama.com/docker).

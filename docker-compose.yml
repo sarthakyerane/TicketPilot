@@ -1,31 +1,51 @@
-version: "3.9"
+x-app-environment: &app-environment
+  GROQ_API_KEY: ${GROQ_API_KEY:-}
+  GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-20b}
+  OLLAMA_ENABLED: ${OLLAMA_ENABLED:-true}
+  OLLAMA_BASE_URL: ${DOCKER_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+  OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2:latest}
+  LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-20}
+  OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-60}
+  LLM_MAX_RETRIES: ${LLM_MAX_RETRIES:-1}
+  LLM_EXPLANATIONS: ${LLM_EXPLANATIONS:-false}
+  LLM_COOLDOWN_SECONDS: ${LLM_COOLDOWN_SECONDS:-30}
+  LLM_OFFLINE: ${LLM_OFFLINE:-false}
+  REFERENCE_TIME: ${REFERENCE_TIME:-dataset}
+  DATA_FILE: ${DATA_FILE:-/app/data/support_tickets.csv}
 
 services:
   api:
     build: .
-    container_name: ticketpilot_api
-    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    command: python -m uvicorn main:app --host 0.0.0.0 --port 8000
+    restart: unless-stopped
     ports:
-      - "8000:8000"
-    env_file:
-      - .env
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    environment: *app-environment
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
-      - ./data:/app/data          # mount real data files
+      - ./data:/app/data:ro
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
-      interval: 30s
-      timeout: 10s
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 20s
+      timeout: 5s
       retries: 3
+      start_period: 20s
 
   ui:
     build: .
-    container_name: ticketpilot_ui
-    command: streamlit run streamlit_app.py --server.port 8501 --server.address 0.0.0.0 --server.headless true
+    command: python -m streamlit run streamlit_app.py --server.port 8501 --server.address 0.0.0.0 --server.headless true --browser.gatherUsageStats false
+    restart: unless-stopped
     ports:
-      - "8501:8501"
-    env_file:
-      - .env
+      - "127.0.0.1:${UI_PORT:-8501}:8501"
+    environment: *app-environment
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
-      - ./data:/app/data
-    depends_on:
-      - api
+      - ./data:/app/data:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 20s

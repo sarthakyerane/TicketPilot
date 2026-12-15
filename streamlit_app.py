@@ -103,12 +103,15 @@ def load_system():
     from app.anomaly_detector import AnomalyDetector
     from app.nl_query import NLQueryEngine
 
-    groq_key = os.getenv("GROQ_API_KEY", "")
+    from app.llm import LLMService
+
+    llm = LLMService()
     ingestion = DataIngestion()
     ingestion.load()
+    ingestion.reference_time()
     analytics = Analytics(ingestion)
-    detector  = AnomalyDetector(ingestion, groq_api_key=groq_key)
-    nl_engine = NLQueryEngine(ingestion, groq_api_key=groq_key)
+    detector  = AnomalyDetector(ingestion, llm=llm)
+    nl_engine = NLQueryEngine(ingestion, llm=llm, detector=detector)
     return ingestion, analytics, detector, nl_engine
 
 
@@ -136,7 +139,10 @@ with st.sidebar:
     st.markdown(f"**Total tickets:** `{stats.get('total_tickets',0):,}`")
     st.markdown(f"**Date range:** `{stats['date_range']['from'][:10]}` → `{stats['date_range']['to'][:10]}`")
     st.markdown("---")
-    st.caption("💬 Powered by Groq Llama 3.3 + SQLite")
+    st.caption("Groq → Ollama → limited offline recovery")
+    st.caption(f"Reference time: {ingestion.time_context()['reference_time']} (UTC)")
+    with st.expander("Language model status"):
+        st.json(nl_engine.llm.status())
 
 
 # ===========================================================================
@@ -262,6 +268,9 @@ elif page == "💬 NL Query":
                     t0 = time.time()
                     result = nl_engine.query(question)
                     elapsed = round(time.time() - t0, 2)
+                    for warning in result.get("warnings", []):
+                        st.warning(warning)
+                    st.caption(f"Answer source: {result['provider']} · Reference: {result['reference_time']} UTC")
 
                     # Save to history
                     if "query_history" not in st.session_state:
@@ -273,17 +282,11 @@ elif page == "💬 NL Query":
                     })
 
                     # Answer
-                    st.markdown(
-                        f'<div class="answer-box">🤖 <strong>Answer:</strong><br>{result["answer"]}</div>',
-                        unsafe_allow_html=True,
-                    )
+                    st.text(result["answer"])
 
                     # SQL
                     with st.expander("🔎 Generated SQL", expanded=False):
-                        st.markdown(
-                            f'<div class="sql-box">{result["sql"]}</div>',
-                            unsafe_allow_html=True,
-                        )
+                        st.code(result["sql"] or "Statistical anomaly detection tool", language="sql")
                         st.caption(f"📝 {result['explanation']}")
 
                     # Raw data
@@ -305,7 +308,7 @@ elif page == "💬 NL Query":
         st.markdown("#### 📜 Recent Queries")
         for past in reversed(st.session_state.query_history[-5:]):
             with st.expander(f"❓ {past['question'][:80]}", expanded=False):
-                st.markdown(f'<div class="answer-box">{past["answer"]}</div>', unsafe_allow_html=True)
+                st.text(past["answer"])
                 st.caption(f"SQL: `{past['sql']}`")
 
 
@@ -352,6 +355,8 @@ elif page == "🚨 Anomalies":
                         st.markdown("---")
                         st.markdown("#### 🤖 AI Executive Summary")
                         st.info(result["llm_summary"])
+                        st.caption(f"Summary source: {result['summary_provider']}")
+                    st.caption(f"{result['unique_flagged_tickets']} unique flagged tickets. A ticket can have multiple flags.")
 
                     # Per-type tables
                     st.markdown("---")
@@ -413,7 +418,7 @@ elif page == "📊 Agent Analytics":
         return ""
 
     if not df_agents.empty:
-        styled = df_agents.style.applymap(color_rating, subset=["avg_customer_rating"])
+        styled = df_agents.style.map(color_rating, subset=["avg_customer_rating"])
         st.dataframe(styled, use_container_width=True, hide_index=True)
 
     # Per-agent detail
@@ -443,7 +448,7 @@ elif page == "📊 Agent Analytics":
 # ===========================================================================
 elif page == "🔍 SQL Explorer":
     st.markdown('<p class="section-title">🔍 SQL Explorer</p>', unsafe_allow_html=True)
-    st.markdown("Run raw SQLite queries directly against `tickets_tbl`.")
+    st.markdown("Run read-only SQLite queries against `tickets_tbl`. Results are capped at 1,000 rows and queries have a 2-second execution budget.")
 
     PRESET_QUERIES = {
         "Count by status":
@@ -479,6 +484,8 @@ elif page == "🔍 SQL Explorer":
                 result_df = ingestion.query_sql(sql_input)
                 elapsed   = round(time.time() - t0, 3)
                 st.success(f"✅ {len(result_df)} rows returned in {elapsed}s")
+                if result_df.attrs.get("truncated"):
+                    st.warning("Results were truncated to 1,000 rows. Add filters to narrow the query.")
                 st.dataframe(result_df, use_container_width=True, hide_index=True)
                 csv = result_df.to_csv(index=False)
                 st.download_button("⬇️ Download CSV", csv, "query_result.csv", "text/csv")

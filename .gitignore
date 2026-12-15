@@ -13,3 +13,6 @@ dist/
 build/
 .DS_Store
 *.log
+*.zip
+.coverage
+htmlcov/
