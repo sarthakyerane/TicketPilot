@@ -2,8 +2,6 @@
 
 AI-powered support ticket analysis with a REST API and Streamlit dashboard. Ask questions, inspect exact query results, and flag statistical anomalies.
 
-Published: December 15, 2026.
-
 ## Run locally
 
 Python 3.11+ is required. From the repository folder:
